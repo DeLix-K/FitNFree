@@ -42,3 +42,9 @@ export const calm = {
   border: '#2d3f45',
   danger: '#fca5a5',
 } as const;
+
+// Layout tokens shared by redesigned screens: a 4/8pt spacing rhythm, three
+// corner radii, and the platform touch-target minimum (44pt iOS / 48dp Android).
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
+export const radius = { sm: 12, md: 16, lg: 20 } as const;
+export const MIN_TOUCH = 48;
