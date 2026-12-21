@@ -1,20 +1,30 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  ImageBackground,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import type { Tab } from '../components/AppShell';
+import Icon, { ICON_SIZE, type IconName } from '../components/Icon';
 import { getOuraData } from '../lib/oura';
 import { fetchMyProgress, fetchChallenges, getChallengeStatus } from '../lib/challenges';
 import { fetchSleepHistory } from '../lib/sleep';
 import { getMyStats } from '../lib/streaks';
 import { supabase } from '../lib/supabase';
-import { dark } from '../lib/theme';
+import { dark, MIN_TOUCH, radius, space } from '../lib/theme';
 
 // Real photo (Pixabay contributor via Pexels, free under the Pexels
 // License, no attribution required) -- trainer coaching energy behind the
 // AI Coach hero card instead of a flat color fill.
 const COACH_HERO = require('../assets/photos/coach_hero.jpg');
 
-type DashboardData = {
+export type DashboardData = {
   displayName: string;
   currentStreak: number;
   activeChallengeCount: number;
@@ -38,6 +48,27 @@ function initials(name: string): string {
     .join('');
 }
 
+function greeting(hour: number): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+// Reading order matches how people use the app: train, then fuel and recover,
+// then the account and shop.
+const EXPLORE: { label: string; icon: IconName; tab: Tab }[] = [
+  { label: 'Exercises', icon: 'dumbbell', tab: 'exercises' },
+  { label: 'My Plans', icon: 'calendar', tab: 'plans' },
+  { label: 'Outdoor', icon: 'pin', tab: 'outdoor' },
+  { label: 'Nutrition', icon: 'apple', tab: 'nutrition' },
+  { label: 'Wellness', icon: 'heart', tab: 'wellness' },
+  { label: 'Progress', icon: 'trending', tab: 'progress' },
+  { label: 'History', icon: 'clock', tab: 'history' },
+  { label: 'Shop', icon: 'bag', tab: 'shop' },
+  { label: 'Profile', icon: 'user', tab: 'profile' },
+];
+
+// Data loading is unchanged from the previous design; only the view below is new.
 export default function DashboardScreen({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -85,104 +116,196 @@ export default function DashboardScreen({ onNavigate }: { onNavigate: (tab: Tab)
 
   if (loading || !data) {
     return (
-      <View style={styles.centered}>
+      <View style={styles.centered} accessibilityLabel="Loading your dashboard">
         <ActivityIndicator color={dark.accent} />
       </View>
     );
   }
 
+  return <DashboardView data={data} onNavigate={onNavigate} />;
+}
+
+export function DashboardView({
+  data,
+  onNavigate,
+  hour = new Date().getHours(),
+}: {
+  data: DashboardData;
+  onNavigate: (tab: Tab) => void;
+  hour?: number;
+}) {
+  const { width } = useWindowDimensions();
+
+  // One predictable content width per device class: full width on phones,
+  // a centred column on tablets so cards don't stretch edge to edge.
+  const gutter = width >= 600 ? space.xl : space.lg;
+  const contentWidth = Math.min(width, 880) - gutter * 2;
+  const statColumns = width >= 720 ? 4 : 2;
+  const statWidth = Math.floor((contentWidth - space.md * (statColumns - 1)) / statColumns);
+  const tileWidth = Math.floor((contentWidth - space.md * 2) / 3);
+
+  const stats: {
+    key: string;
+    icon: IconName;
+    label: string;
+    value: string;
+    unit?: string;
+    tab: Tab;
+    spoken: string;
+  }[] = [
+    {
+      key: 'streak',
+      icon: 'flame',
+      label: 'Streak',
+      value: String(data.currentStreak),
+      unit: data.currentStreak === 1 ? 'day' : 'days',
+      tab: 'progress',
+      spoken: `Streak, ${data.currentStreak} ${data.currentStreak === 1 ? 'day' : 'days'}. Opens Progress.`,
+    },
+    {
+      key: 'sleep',
+      icon: 'moon',
+      label: 'Last night',
+      value: formatSleep(data.lastNightMinutes),
+      tab: 'wellness',
+      spoken: `Sleep last night, ${formatSleep(data.lastNightMinutes)}. Opens Wellness.`,
+    },
+    {
+      key: 'challenges',
+      icon: 'award',
+      label: 'Challenges',
+      value: String(data.activeChallengeCount),
+      unit: 'active',
+      tab: 'progress',
+      spoken: `Challenges, ${data.activeChallengeCount} active. Opens Progress.`,
+    },
+    {
+      key: 'wearable',
+      icon: 'watch',
+      label: 'Wearable',
+      value: data.wearableConnected ? 'Connected' : 'Not connected',
+      tab: 'wearables',
+      spoken: `Wearable ${data.wearableConnected ? 'connected' : 'not connected'}. Opens Connected Devices.`,
+    },
+  ];
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.welcomeRow}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials(data.displayName) || '🙂'}</Text>
-        </View>
-        <View style={styles.welcomeTextWrap}>
-          <Text style={styles.welcomeText}>Welcome back, {data.displayName}! 👋</Text>
-          <Text style={styles.welcomeSubtext}>Ready to crush your goals today?</Text>
-        </View>
-      </View>
-
-      <Pressable style={styles.heroCard} onPress={() => onNavigate('coach')}>
-        <ImageBackground
-          source={COACH_HERO}
-          style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
-          resizeMode="cover"
-        />
-        <LinearGradient
-          colors={['rgba(10,10,10,0.55)', 'rgba(10,10,10,0.92)']}
-          style={StyleSheet.absoluteFill}
-        />
-        <Text style={styles.heroLabel}>COACH</Text>
-        <Text style={styles.heroTitle}>Hi {data.displayName}, I'm your AI Coach</Text>
-        <Text style={styles.heroSubtitle}>
-          I'm here to guide, motivate, and help you become your best.
-        </Text>
-        {data.focusPlanName && (
-          <View style={styles.focusChip}>
-            <Text style={styles.focusChipLabel}>Focus for today</Text>
-            <Text style={styles.focusChipValue}>{data.focusPlanName}</Text>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
+      <View style={[styles.column, { width: contentWidth }]}>
+        {/* Greeting */}
+        <View style={styles.welcomeRow}>
+          <View style={styles.avatar} aria-hidden>
+            <Text style={styles.avatarText}>{initials(data.displayName) || '?'}</Text>
           </View>
-        )}
-        <View style={styles.heroButton}>
-          <Text style={styles.heroButtonText}>Chat with Coach →</Text>
+          <View style={styles.welcomeTextWrap}>
+            <Text style={styles.welcomeKicker}>{greeting(hour)},</Text>
+            <Text style={styles.welcomeName} numberOfLines={2} accessibilityRole="header">
+              {data.displayName}
+            </Text>
+          </View>
         </View>
-      </Pressable>
 
-      <View style={styles.statsGrid}>
-        <Pressable style={styles.statCard} onPress={() => onNavigate('progress')}>
-          <Text style={styles.statIcon}>🔥</Text>
-          <Text style={styles.statLabel}>STREAK</Text>
-          <Text style={styles.statValue}>{data.currentStreak} days</Text>
+        {/* Primary action: the AI Coach */}
+        <Pressable
+          style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
+          onPress={() => onNavigate('coach')}
+          accessibilityRole="button"
+          accessibilityLabel={`Chat with your AI Coach${data.focusPlanName ? `. Focus for today: ${data.focusPlanName}` : ''}`}
+        >
+          <ImageBackground
+            source={COACH_HERO}
+            style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+          />
+          <LinearGradient colors={['rgba(10,10,10,0.5)', 'rgba(10,10,10,0.94)']} style={StyleSheet.absoluteFill} />
+          <Text style={styles.heroKicker}>AI COACH</Text>
+          <Text style={styles.heroTitle}>Hi {data.displayName}, I'm your AI Coach</Text>
+          <Text style={styles.heroSubtitle}>I'm here to guide, motivate, and help you become your best.</Text>
+          {data.focusPlanName ? (
+            <View style={styles.focusChip}>
+              <Text style={styles.focusChipLabel}>Focus for today</Text>
+              <Text style={styles.focusChipValue} numberOfLines={2}>
+                {data.focusPlanName}
+              </Text>
+            </View>
+          ) : null}
+          <View style={styles.heroButton}>
+            <Icon name="chat" size={ICON_SIZE.sm} color="#0a0a0a" />
+            <Text style={styles.heroButtonText}>Chat with Coach</Text>
+            <Icon name="arrowRight" size={ICON_SIZE.sm} color="#0a0a0a" />
+          </View>
         </Pressable>
-        <Pressable style={styles.statCard} onPress={() => onNavigate('progress')}>
-          <Text style={styles.statIcon}>🏆</Text>
-          <Text style={styles.statLabel}>CHALLENGES</Text>
-          <Text style={styles.statValue}>{data.activeChallengeCount} active</Text>
-        </Pressable>
-        <Pressable style={styles.statCard} onPress={() => onNavigate('wearables')}>
-          <Text style={styles.statIcon}>⌚</Text>
-          <Text style={styles.statLabel}>WEARABLE</Text>
-          <Text style={styles.statValue}>{data.wearableConnected ? 'Connected' : 'Not connected'}</Text>
-        </Pressable>
-        <Pressable style={styles.statCard} onPress={() => onNavigate('wellness')}>
-          <Text style={styles.statIcon}>🌙</Text>
-          <Text style={styles.statLabel}>SLEEP</Text>
-          <Text style={styles.statValue}>{formatSleep(data.lastNightMinutes)}</Text>
+
+        {/* Today at a glance */}
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          Today
+        </Text>
+        <View style={styles.grid}>
+          {stats.map((s) => (
+            <Pressable
+              key={s.key}
+              style={({ pressed }) => [styles.statCard, { width: statWidth }, pressed && styles.pressed]}
+              onPress={() => onNavigate(s.tab)}
+              accessibilityRole="button"
+              accessibilityLabel={s.spoken}
+            >
+              <View style={styles.statIconWrap}>
+                <Icon name={s.icon} size={ICON_SIZE.md} color={dark.accent} />
+              </View>
+              <Text style={styles.statLabel}>{s.label}</Text>
+              <View style={styles.statValueRow}>
+                <Text
+                  style={[
+                    styles.statValue,
+                    s.unit === undefined && s.value.length > 7 && styles.statValueText,
+                    (s.value === 'No data' || s.value === 'Not connected') && styles.statValueEmpty,
+                  ]}
+                >
+                  {s.value}
+                </Text>
+                {s.unit ? <Text style={styles.statUnit}>{s.unit}</Text> : null}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Everything else */}
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          Explore
+        </Text>
+        <View style={styles.grid}>
+          {EXPLORE.map((tile) => (
+            <Pressable
+              key={tile.tab}
+              style={({ pressed }) => [styles.tile, { width: tileWidth }, pressed && styles.pressed]}
+              onPress={() => onNavigate(tile.tab)}
+              accessibilityRole="button"
+              accessibilityLabel={tile.label}
+            >
+              <Icon name={tile.icon} size={ICON_SIZE.lg} color={dark.accent} />
+              <Text style={styles.tileLabel}>{tile.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Quiet nudge: a secondary action, so the Coach stays the one primary button */}
+        <Pressable
+          style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
+          onPress={() => onNavigate('exercises')}
+          accessibilityRole="button"
+          accessibilityLabel="Start a workout. Opens Exercises."
+        >
+          <View style={styles.bannerText}>
+            <Text style={styles.bannerTitle}>You've got this, {data.displayName}.</Text>
+            <Text style={styles.bannerSubtitle}>Consistency today. Results tomorrow.</Text>
+          </View>
+          <View style={styles.bannerButton}>
+            <Text style={styles.bannerButtonText}>Let's go</Text>
+            <Icon name="arrowRight" size={ICON_SIZE.sm} color={dark.accent} />
+          </View>
         </Pressable>
       </View>
-
-      <Text style={styles.sectionTitle}>Explore</Text>
-      <View style={styles.tileGrid}>
-        {(
-          [
-            { label: 'Wellness', icon: '🧘', tab: 'wellness' },
-            { label: 'Exercises', icon: '🏋️', tab: 'exercises' },
-            { label: 'My Plans', icon: '📅', tab: 'plans' },
-            { label: 'Nutrition', icon: '🍎', tab: 'nutrition' },
-            { label: 'Shop', icon: '🛍️', tab: 'shop' },
-            { label: 'Progress', icon: '📈', tab: 'progress' },
-            { label: 'History', icon: '🕘', tab: 'history' },
-            { label: 'Profile', icon: '👤', tab: 'profile' },
-            { label: 'Outdoor', icon: '🏃', tab: 'outdoor' },
-          ] as { label: string; icon: string; tab: Tab }[]
-        ).map((tile) => (
-          <Pressable key={tile.tab} style={styles.tile} onPress={() => onNavigate(tile.tab)}>
-            <Text style={styles.tileIcon}>{tile.icon}</Text>
-            <Text style={styles.tileLabel}>{tile.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Pressable style={styles.banner} onPress={() => onNavigate('exercises')}>
-        <View style={styles.bannerText}>
-          <Text style={styles.bannerTitle}>You've got this, {data.displayName}! 🏆</Text>
-          <Text style={styles.bannerSubtitle}>Consistency today. Results tomorrow.</Text>
-        </View>
-        <View style={styles.bannerButton}>
-          <Text style={styles.bannerButtonText}>Let's Go →</Text>
-        </View>
-      </Pressable>
     </ScrollView>
   );
 }
@@ -190,207 +313,137 @@ export default function DashboardScreen({ onNavigate }: { onNavigate: (tab: Tab)
 const CARD_BG = dark.surface;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: dark.background,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: dark.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  content: {
-    padding: 20,
-    paddingBottom: 48,
-  },
-  welcomeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
+  container: { flex: 1, backgroundColor: dark.background },
+  centered: { flex: 1, backgroundColor: dark.background, justifyContent: 'center', alignItems: 'center' },
+  content: { paddingTop: space.lg, paddingBottom: space.xxl + space.lg, alignItems: 'center' },
+  column: { alignSelf: 'center' },
+
+  // Pressed feedback changes colour only, never size, so nothing shifts under a finger.
+  pressed: { opacity: 0.86 },
+
+  welcomeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: space.xl },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
+    borderRadius: MIN_TOUCH / 2,
     backgroundColor: dark.surfaceElevated,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: dark.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: space.md,
   },
-  avatarText: {
-    color: dark.accent,
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  welcomeTextWrap: {
-    flex: 1,
-  },
-  welcomeText: {
-    color: dark.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  welcomeSubtext: {
-    color: dark.textMuted,
-    fontSize: 13,
-    marginTop: 2,
-  },
+  avatarText: { color: dark.accent, fontWeight: '700', fontSize: 16 },
+  welcomeTextWrap: { flex: 1 },
+  welcomeKicker: { color: dark.textMuted, fontSize: 14, lineHeight: 20 },
+  welcomeName: { color: dark.text, fontSize: 24, lineHeight: 30, fontWeight: '800' },
+
   heroCard: {
     backgroundColor: CARD_BG,
-    borderRadius: 20,
-    padding: 18,
-    marginBottom: 16,
+    borderRadius: radius.lg,
+    padding: space.lg + space.xs,
+    marginBottom: space.xl,
     borderWidth: 1,
     borderColor: dark.border,
     overflow: 'hidden',
+    minHeight: 220,
+    justifyContent: 'flex-end',
   },
-  heroLabel: {
-    color: dark.accent,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    marginBottom: 6,
-  },
-  heroTitle: {
-    color: dark.text,
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  heroSubtitle: {
-    color: dark.textMuted,
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
+  heroKicker: { color: dark.accent, fontSize: 12, fontWeight: '800', letterSpacing: 1.2, marginBottom: space.sm },
+  heroTitle: { color: dark.text, fontSize: 22, lineHeight: 28, fontWeight: '800', marginBottom: space.sm },
+  heroSubtitle: { color: dark.textMuted, fontSize: 14, lineHeight: 21, marginBottom: space.md },
   focusChip: {
-    backgroundColor: dark.surfaceElevated,
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    marginBottom: 14,
+    backgroundColor: 'rgba(30,30,30,0.9)',
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: dark.border,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    marginBottom: space.lg,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
-  focusChipLabel: {
-    color: dark.textFaint,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  focusChipValue: {
-    color: dark.text,
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 2,
-  },
+  focusChipLabel: { color: dark.textMuted, fontSize: 12, fontWeight: '600' },
+  focusChipValue: { color: dark.text, fontSize: 15, fontWeight: '700', marginTop: 2 },
   heroButton: {
     backgroundColor: dark.accent,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  heroButtonText: {
-    color: '#0a0a0a',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  statsGrid: {
+    borderRadius: radius.sm,
+    minHeight: 52,
+    paddingHorizontal: space.lg,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
   },
+  heroButtonText: { color: '#0a0a0a', fontWeight: '800', fontSize: 16 },
+
+  sectionTitle: { color: dark.text, fontSize: 18, lineHeight: 24, fontWeight: '800', marginBottom: space.md },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginBottom: space.xl },
+
   statCard: {
-    width: '48%',
     backgroundColor: CARD_BG,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: radius.md,
+    padding: space.lg,
     borderWidth: 1,
     borderColor: dark.border,
+    minHeight: 112,
   },
-  statIcon: {
-    fontSize: 20,
-    marginBottom: 6,
-  },
-  statLabel: {
-    color: dark.textFaint,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginBottom: 3,
-  },
-  statValue: {
-    color: dark.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  sectionTitle: {
-    color: dark.text,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  tileGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 20,
-  },
-  tile: {
-    width: '31%',
-    backgroundColor: CARD_BG,
-    borderRadius: 14,
-    paddingVertical: 16,
+  statIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(163,230,53,0.12)',
     alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.md,
+  },
+  statLabel: { color: dark.textMuted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' },
+  statValueRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs + 2, marginTop: space.xs },
+  statValue: { color: dark.text, fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  // Words ("Not connected") get a smaller size than numbers so they fit a half-width card.
+  statValueText: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  // Nothing to report yet: quieter than a real value, still above the 4.5:1 text minimum.
+  statValueEmpty: { color: dark.textMuted },
+  statUnit: { color: dark.textMuted, fontSize: 14, fontWeight: '600' },
+
+  tile: {
+    backgroundColor: CARD_BG,
+    borderRadius: radius.md,
+    minHeight: 104,
+    paddingVertical: space.lg,
+    paddingHorizontal: space.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
     borderWidth: 1,
     borderColor: dark.border,
   },
-  tileIcon: {
-    fontSize: 22,
-    marginBottom: 6,
-  },
-  tileLabel: {
-    color: dark.text,
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
+  tileLabel: { color: dark.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: dark.surfaceElevated,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: radius.md,
+    padding: space.lg,
     borderWidth: 1,
     borderColor: dark.accentDark,
+    gap: space.md,
+    minHeight: 72,
   },
-  bannerText: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  bannerTitle: {
-    color: dark.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  bannerSubtitle: {
-    color: dark.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
+  bannerText: { flex: 1 },
+  bannerTitle: { color: dark.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  bannerSubtitle: { color: dark.textMuted, fontSize: 13, lineHeight: 19, marginTop: 2 },
   bannerButton: {
-    backgroundColor: dark.accent,
-    borderRadius: 20,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+    minHeight: 44,
+    paddingHorizontal: space.lg,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: dark.accent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
   },
-  bannerButtonText: {
-    color: '#0a0a0a',
-    fontWeight: '700',
-    fontSize: 13,
-  },
+  bannerButtonText: { color: dark.accent, fontWeight: '800', fontSize: 14 },
 });
