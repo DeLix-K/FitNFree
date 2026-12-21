@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import HealthCard from '../components/HealthCard';
+import { appleHealthSource } from '../lib/appleHealth';
+import { healthConnectSource } from '../lib/healthConnect';
 import { disconnectOura, getOuraAuthUrl, getOuraData, type OuraData } from '../lib/oura';
 import { dark } from '../lib/theme';
 
@@ -11,6 +14,9 @@ const REDIRECT_URI = Platform.OS === 'web' && typeof window !== 'undefined'
 // redirect is a web address). An already-connected ring still shows its numbers in the phone apps. The phone apps
 // say so plainly instead of showing a Connect button that cannot work (App Review 2.1 / 2.3.1), and they do not
 // list devices that are not available ("coming soon" lists are a common App Review rejection).
+// Apple Health (iPhone) and Health Connect (Android) are real, read-only integrations: see components/HealthCard.tsx.
+const HEALTH_SOURCE = appleHealthSource ?? healthConnectSource;
+
 export default function WearablesScreen({ onBack }: { onBack?: () => void }) {
   const [data, setData] = useState<OuraData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,7 +68,7 @@ export default function WearablesScreen({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 48 }}>
       {onBack && (
         <Pressable onPress={onBack}>
           <Text style={styles.back}>{'< Profile'}</Text>
@@ -72,6 +78,8 @@ export default function WearablesScreen({ onBack }: { onBack?: () => void }) {
       <Text style={styles.subtitle}>Connect a fitness tracker to see your daily activity here.</Text>
 
       {error && <Text style={styles.error}>{error}</Text>}
+
+      {HEALTH_SOURCE ? <HealthCard source={HEALTH_SOURCE} /> : null}
 
       <View style={styles.deviceRow}>
         <View style={styles.deviceIconWrap}>
@@ -128,7 +136,7 @@ export default function WearablesScreen({ onBack }: { onBack?: () => void }) {
           </View>
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
